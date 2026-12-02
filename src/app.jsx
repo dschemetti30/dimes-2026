@@ -142,7 +142,7 @@ const TEAM_COLOR = Object.fromEntries(Object.keys(TEAM_PAL).map((t) => [t, TEAM_
 const TEAM_BYE = {};
 TEAMS.forEach((t) => { for (let w = 5; w <= 14; w++) { if (!NFL[w][t]) { TEAM_BYE[t] = w; break; } } });
 
-const BUILD = "v119, Dec 1 2026";
+const BUILD = "v120, Dec 1 2026";
 const ME = "Donnie Dimes";
 // Colors pulled from each team's Yahoo avatar; monograms in place of the avatars themselves
 const LEAGUE_STYLE = { "Donnie Dimes": { bg: "#0B2265", fg: "#FFFFFF", mono: "DD", logo: true }, "Spictaculous": { bg: "#C8102E", fg: "#FFFFFF", mono: "SPC" }, "Team Riggo": { bg: "#111111", fg: "#C9A227", mono: "RIG" }, "SOULTRAIN": { bg: "#1B8A3C", fg: "#0B1F12", mono: "SOUL" }, "Nothing Else Matters": { bg: "#5B2A86", fg: "#F2A7CF", mono: "NEM" }, "The Manglers": { bg: "#1A1A1A", fg: "#B8BEC8", mono: "MNG" }, "Underdog": { bg: "#B3261E", fg: "#F6E9D6", mono: "UDG" }, "The Fun Brunch": { bg: "#1E5BB8", fg: "#7DE39A", mono: "FUN" }, "What Would Breesus Do": { bg: "#D0021B", fg: "#FFFFFF", mono: "WWBD" }, "USC_Nemo": { bg: "#5A2E8C", fg: "#F5A54A", mono: "NEMO" }, "2 Cups of Rice": { bg: "#7A3FA0", fg: "#FFFFFF", mono: "2CR" }, "BIG DADDY": { bg: "#2E8B57", fg: "#DFF5E6", mono: "BIG" }, "Brafferton Beast II": { bg: "#C62828", fg: "#9CC0FF", mono: "BBII" }, "Knappachino": { bg: "#E0B23C", fg: "#2A2000", mono: "KNAP" } };
@@ -349,7 +349,7 @@ function playoffScenarios(standings, scores, proj, nTeams, picks) {
   const myFixedWins = myGames.filter((g) => { const pk = picks && picks[g.key]; return pk === ME; }).length;
   const n = free.length; const exhaustive = n <= 15; const N = exhaustive ? 1 << n : 20000;
   let total = 0, inCnt = 0, inWt = 0, wtTot = 0; const cond = free.map(() => ({ aC: 0, aW: 0, aT: 0, aTW: 0, bC: 0, bW: 0, bT: 0, bTW: 0 }));
-  const byWins = {}; const teamIn = new Array(teams.length).fill(0); const seedCnt = new Array(teams.length + 1).fill(0);
+  const byWins = {}; const teamIn = new Array(teams.length).fill(0); const seedCnt = new Array(teams.length + 1).fill(0); const expW = new Array(teams.length).fill(0), expSeed = new Array(teams.length).fill(0);
   const order = teams.map((_, i) => i);
   for (let s = 0; s < N; s++) {
     const W = fixedW.slice(); let wt = 1; let myW = myFixedWins;
@@ -357,6 +357,7 @@ function playoffScenarios(standings, scores, proj, nTeams, picks) {
     if (!exhaustive) wt = 1;
     order.sort((x, y) => W[y] - W[x] || PF[y] - PF[x]);
     let made = false; for (let i = 0; i < nTeams; i++) { teamIn[order[i]] += wt; if (order[i] === meI) { made = true; seedCnt[i + 1] += wt; } }
+    for (let i = 0; i < order.length; i++) { expSeed[order[i]] += (i + 1) * wt; expW[order[i]] += W[order[i]] * wt; }
     total++; wtTot += wt; if (made) { inCnt++; inWt += wt; }
     const bw = byWins[myW] || (byWins[myW] = { t: 0, tw: 0, c: 0, w: 0 }); bw.t++; bw.tw += wt; if (made) { bw.c++; bw.w += wt; }
     for (let i = 0; i < n; i++) { const c = cond[i]; if (free[i]._a) { c.aT++; c.aTW += wt; if (made) { c.aC++; c.aW += wt; } } else { c.bT++; c.bTW += wt; if (made) { c.bC++; c.bW += wt; } } }
@@ -364,7 +365,7 @@ function playoffScenarios(standings, scores, proj, nTeams, picks) {
   const pct = (c, t) => (t ? c / t : 0);
   const condOut = free.map((g, i) => { const c = cond[i]; return { ...g, inIfA: pct(c.aW, c.aTW), inIfB: pct(c.bW, c.bTW), cntIfA: pct(c.aC, c.aT), cntIfB: pct(c.bC, c.bT) }; });
   const byWinsOut = Object.keys(byWins).map(Number).sort((a, b) => b - a).map((k) => ({ wins: k, pct: pct(byWins[k].w, byWins[k].tw), cnt: pct(byWins[k].c, byWins[k].t), outcomes: byWins[k].t }));
-  return { games, free, myGames, myFree, myFixedWins, total, exhaustive, inCnt, inPct: pct(inWt, wtTot), cntPct: pct(inCnt, total), cond: condOut, byWins: byWinsOut, teamIn: Object.fromEntries(teams.map((t, i) => [t, pct(teamIn[i], wtTot)])), seeds: seedCnt.map((x) => pct(x, wtTot)), pfRank: teams.map((t, i) => ({ t, pf: PF[i] })).sort((a, b) => b.pf - a.pf).findIndex((x) => x.t === ME) + 1 };
+  return { games, free, myGames, myFree, myFixedWins, total, exhaustive, inCnt, inPct: pct(inWt, wtTot), cntPct: pct(inCnt, total), cond: condOut, byWins: byWinsOut, teamIn: Object.fromEntries(teams.map((t, i) => [t, pct(teamIn[i], wtTot)])), expW: Object.fromEntries(teams.map((t, i) => [t, pct(expW[i], wtTot)])), expSeed: Object.fromEntries(teams.map((t, i) => [t, pct(expSeed[i], wtTot)])), seeds: seedCnt.map((x) => pct(x, wtTot)), pfRank: teams.map((t, i) => ({ t, pf: PF[i] })).sort((a, b) => b.pf - a.pf).findIndex((x) => x.t === ME) + 1 };
 }
 function ScenarioCard({ week, scores, standings, power, playoffTeams, onTeam, onBox }) {
   const [picks, setPicks] = useState({});
@@ -3118,7 +3119,8 @@ function ScheduleView({ week, scores, standings, sim, power, playoffTeams, onTea
   const proj = (t, w) => { const r = power.find((x) => x.team === t); if (!r) return null; const L = teamLineupFor(t, r.players, w).L; return lineupTotal(L, r.byId, w); };
   const weeks = Array.from({ length: REG_WEEKS }, (_, i) => i + 1);
   const seeds = standings.map((x) => x.team);
-  const projSeeds = sim ? [...LEAGUE_TEAMS].sort((a, b) => sim[b].expW - sim[a].expW || (standings.find((x) => x.team === b) || { pf: 0 }).pf - (standings.find((x) => x.team === a) || { pf: 0 }).pf) : seeds;
+  const base = useMemo(() => playoffScenarios(standings, scores, power.length ? proj : null, playoffTeams, {}), [standings, scores, power, playoffTeams]);
+  const projSeeds = [...LEAGUE_TEAMS].sort((a, b) => base.teamIn[b] - base.teamIn[a] || base.expSeed[a] - base.expSeed[b]);
   const bracket = (order) => { const top = order.slice(0, playoffTeams); if (playoffTeams === 6) return [["1", top[0], "bye"], ["2", top[1], "bye"], ["3 vs 6", top[2], top[5]], ["4 vs 5", top[3], top[4]]]; if (playoffTeams === 4) return [["1 vs 4", top[0], top[3]], ["2 vs 3", top[1], top[2]]]; return [["1 vs 8", top[0], top[7]], ["2 vs 7", top[1], top[6]], ["3 vs 6", top[2], top[5]], ["4 vs 5", top[3], top[4]]]; };
   return (
     <div className="cols lead"><div className="col">
@@ -3138,9 +3140,10 @@ function ScheduleView({ week, scores, standings, sim, power, playoffTeams, onTea
       <section className="card"><div className="ch"><h2 className="cond">Playoff picture</h2><span className="aux">top {playoffTeams}</span></div>
         <div className="ssec"><span>If the season ended today</span><span>by record, then points</span></div>
         {bracket(seeds).map(([lab, a, b]) => <div key={lab} className="brk2"><span className="lab">{lab}</span><button className="tm" onClick={() => onTeam(a)}><TeamMark team={a} size={22} />{a}</button>{b === "bye" ? <span className="muted">first-round bye</span> : <button className="tm" onClick={() => onTeam(b)}><TeamMark team={b} size={22} />{b}</button>}</div>)}
-        <div className="ssec" style={{ marginTop: 8 }}><span>Projected seeds</span><span>by expected wins</span></div>
-        {projSeeds.slice(0, playoffTeams).map((t, i) => <div key={t} className="brk2"><span className="lab">{i + 1}</span><button className="tm" onClick={() => onTeam(t)}><TeamMark team={t} size={22} />{t}</button><span className="muted">{sim ? `${sim[t].expW.toFixed(1)} wins, ${Math.round(sim[t].odds * 100)}%` : ""}</span></div>)}
-        <div className="hint">Playoffs run weeks 15 to 17. Seeds and byes follow the top-{playoffTeams} format; points-for breaks ties. Set the format in Settings if the league differs.</div>
+        <div className="ssec" style={{ marginTop: 8 }}><span>Projected field</span><span>by chance to make it</span></div>
+        {projSeeds.slice(0, playoffTeams).map((t, i) => <div key={t} className="brk2"><span className="lab">{Math.round(base.teamIn[t] * 100)}%</span><button className="tm" onClick={() => onTeam(t)}><TeamMark team={t} size={22} />{t}</button><span className="muted">{`${base.expW[t].toFixed(1)} wins, seed ${base.expSeed[t].toFixed(1)}`}</span></div>)}
+        {LEAGUE_TEAMS.filter((t) => !projSeeds.slice(0, playoffTeams).includes(t) && base.teamIn[t] > 0.005).sort((a, b) => base.teamIn[b] - base.teamIn[a]).map((t) => <div key={t} className="brk2"><span className="lab muted">{Math.round(base.teamIn[t] * 100)}%</span><button className="tm muted" onClick={() => onTeam(t)}><TeamMark team={t} size={22} />{t}</button><span className="muted">{`${base.expW[t].toFixed(1)} wins, outside`}</span></div>)}
+        <div className="hint">Playoffs run weeks 15 to 17. Seeds and byes follow the top-{playoffTeams} format; points-for breaks ties, so a team can have more expected wins and a worse chance. Same math as the scenarios above, with nothing picked. Set the format in Settings if the league differs.</div>
       </section>
     </div></div>
   );
