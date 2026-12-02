@@ -6,6 +6,11 @@ const BOOKS = "pinnacle,draftkings,fanduel,betmgm"; // Pinnacle is the sharp anc
 const PROP_MARKETS = "player_pass_yds,player_pass_tds,player_rush_yds,player_reception_yds,player_receptions,player_anytime_td";
 const TEAM = { "Arizona Cardinals": "ARI", "Atlanta Falcons": "ATL", "Baltimore Ravens": "BAL", "Buffalo Bills": "BUF", "Carolina Panthers": "CAR", "Chicago Bears": "CHI", "Cincinnati Bengals": "CIN", "Cleveland Browns": "CLE", "Dallas Cowboys": "DAL", "Denver Broncos": "DEN", "Detroit Lions": "DET", "Green Bay Packers": "GB", "Houston Texans": "HOU", "Indianapolis Colts": "IND", "Jacksonville Jaguars": "JAX", "Kansas City Chiefs": "KC", "Los Angeles Chargers": "LAC", "Los Angeles Rams": "LAR", "Las Vegas Raiders": "LV", "Miami Dolphins": "MIA", "Minnesota Vikings": "MIN", "New England Patriots": "NE", "New Orleans Saints": "NO", "New York Giants": "NYG", "New York Jets": "NYJ", "Philadelphia Eagles": "PHI", "Pittsburgh Steelers": "PIT", "Seattle Seahawks": "SEA", "San Francisco 49ers": "SF", "Tampa Bay Buccaneers": "TB", "Tennessee Titans": "TEN", "Washington Commanders": "WAS" };
 const abbr = (n) => TEAM[n] || n;
+// Shared cache in the same Redis store as /api/state, so every device sees one pull and credits are spent once.
+const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL, KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+const CACHE_KEY = "dimes:vegas:v1", CACHE_TTL = 4 * 3600e3;
+async function kv(cmd, body) { if (!KV_URL || !KV_TOKEN) return null; try { const r = await fetch(`${KV_URL}/${cmd}`, { method: body != null ? "POST" : "GET", headers: { Authorization: `Bearer ${KV_TOKEN}`, "Content-Type": "application/json" }, body: body != null ? body : undefined }); if (!r.ok) return null; return r.json(); } catch (e) { return null; } }
+async function readCache() { const j = await kv(`get/${CACHE_KEY}`); if (!j || !j.result) return null; try { return typeof j.result === "string" ? JSON.parse(j.result) : j.result; } catch (e) { return null; } }
 // Home stadiums: [lat, lon, roof]. roof: dome (closed), retract (retractable), open.
 const STADIUM = { ARI:[33.5276,-112.2626,"retract"], ATL:[33.7554,-84.4010,"retract"], BAL:[39.2780,-76.6227,"open"], BUF:[42.7738,-78.7870,"open"], CAR:[35.2258,-80.8528,"open"], CHI:[41.8623,-87.6167,"open"], CIN:[39.0955,-84.5161,"open"], CLE:[41.5061,-81.6995,"open"], DAL:[32.7473,-97.0945,"retract"], DEN:[39.7439,-105.0201,"open"], DET:[42.3400,-83.0456,"dome"], GB:[44.5013,-88.0622,"open"], HOU:[29.6847,-95.4107,"retract"], IND:[39.7601,-86.1639,"retract"], JAX:[30.3239,-81.6373,"open"], KC:[39.0489,-94.4839,"open"], LAC:[33.9535,-118.3392,"dome"], LAR:[33.9535,-118.3392,"dome"], LV:[36.0909,-115.1833,"dome"], MIA:[25.9580,-80.2389,"open"], MIN:[44.9738,-93.2575,"dome"], NE:[42.0909,-71.2643,"open"], NO:[29.9511,-90.0812,"dome"], NYG:[40.8135,-74.0745,"open"], NYJ:[40.8135,-74.0745,"open"], PHI:[39.9008,-75.1675,"open"], PIT:[40.4468,-80.0158,"open"], SEA:[47.5952,-122.3316,"open"], SF:[37.4030,-121.9700,"open"], TB:[27.9759,-82.5033,"open"], TEN:[36.1665,-86.7713,"open"], WAS:[38.9076,-76.8645,"open"] };
 // 2026 neutral-site games (nflverse schedule): key = away@home
@@ -30,10 +35,16 @@ const norm = (n) => n.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerC
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  res.setHeader("Cache-Control", "s-maxage=14400, stale-while-revalidate=3600");
+  res.setHeader("Cache-Control", "no-store");
   if (req.method === "OPTIONS") return res.status(200).end();
   const wantProps = String((req.query || {}).props || "") === "1";
   const days = Math.min(9, Math.max(1, parseInt((req.query || {}).days || "8", 10)));
+  const force = String((req.query || {}).force || "") === "1", cachedOnly = String((req.query || {}).cached || "") === "1";
+  if (!force) {
+    const c = await readCache();
+    if (c && c.at && (cachedOnly || (Date.now() - c.at < CACHE_TTL && (c.propsIncluded || !wantProps)))) return res.status(200).json({ ...c, cached: true, cacheAge: Date.now() - c.at });
+    if (cachedOnly) return res.status(200).json({ empty: true });
+  }
   try {
     const r = await fetch(`${BASE}/odds?apiKey=${KEY}&regions=us&markets=h2h,spreads,totals&oddsFormat=american&bookmakers=${BOOKS}`);
     if (!r.ok) throw new Error(`Odds API ${r.status}: ${(await r.text()).slice(0, 200)}`);
@@ -92,7 +103,9 @@ module.exports = async (req, res) => {
         });
       });
     }
-    res.status(200).json({ at: Date.now(), games, props, propsIncluded: wantProps, credits: propCredits || credits });
+    const payload = { at: Date.now(), games, props, propsIncluded: wantProps, credits: propCredits || credits };
+    if (!cachedOnly) await kv(`set/${CACHE_KEY}`, JSON.stringify(payload));
+    res.status(200).json({ ...payload, cached: false });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
