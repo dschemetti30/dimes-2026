@@ -3,8 +3,23 @@ const TM = { LA: "LAR", WSH: "WAS", JAC: "JAX" };
 const norm = (n) => (n || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['.]/g, "").replace(/\b(jr|sr|ii|iii|iv|v)\b/g, "").replace(/[^a-z0-9]+/g, "");
 const num = (x) => { const n = parseFloat(String(x).split("/")[0]); return isNaN(n) ? 0 : n; };
 const frac = (x) => { const m = String(x).match(/^(\d+)\/(\d+)/); return m ? [parseInt(m[1], 10), parseInt(m[2], 10)] : [num(x), 0]; };
-// Hogg Heaven: half PPR, 4-pt pass TD, +2 per 40+ yard completion, run or catch (approximated from the box-score long), +3 for 100+ receiving yards; 40+ yard TD bonuses need play-by-play and are added Monday from nflverse
-function scoreLine(l) { return Math.round((l.py / 25 + l.ptd * 4 - l.int * 2 + l.ry / 10 + l.rtd * 6 + l.rec * 0.5 + l.recy / 10 + l.rectd * 6 - l.fl * 2 + l.fgpts + l.xp + (l.long >= 40 ? 2 : 0) + (l.rlong >= 40 ? 2 : 0) + (l.clong >= 40 ? 2 : 0) + (l.recy >= 100 ? 3 : 0) + (l.ry >= 100 ? 3 : 0) + (l.py >= 300 ? 3 : 0)) * 100) / 100; }
+// Hogg Heaven: half PPR, 4-pt pass TD, +2 per 40+ yard completion, run or catch, +4 more when it is a touchdown, +3 for 300 passing / 100 rushing / 100 receiving. Big plays are counted from the play-by-play in ESPN's game summary when present; the box-score long is the fallback.
+function scoreLine(l) { const big = l.pbp ? (l.p40 || 0) * 2 + (l.r40 || 0) * 2 + (l.c40 || 0) * 2 + ((l.ptd40 || 0) + (l.rtd40 || 0) + (l.rectd40 || 0)) * 4 : (l.long >= 40 ? 2 : 0) + (l.rlong >= 40 ? 2 : 0) + (l.clong >= 40 ? 2 : 0); return Math.round((l.py / 25 + l.ptd * 4 - l.int * 2 + l.ry / 10 + l.rtd * 6 + l.rec * 0.5 + l.recy / 10 + l.rectd * 6 - l.fl * 2 + l.fgpts + l.xp + big + (l.recy >= 100 ? 3 : 0) + (l.ry >= 100 ? 3 : 0) + (l.py >= 300 ? 3 : 0)) * 100) / 100; }
+// Count 40+ yard plays per player from the drive-by-drive play text ("B.Purdy pass deep right to J.Jennings for 45 yards, TOUCHDOWN"). Returns true when any plays were readable.
+function countBigPlays(s, players, TM) {
+  const drives = [...(((s.drives || {}).previous) || []), ...(s.drives && s.drives.current ? [s.drives.current] : [])]; let any = false;
+  const find = (abbr, tm) => { const m = (abbr || "").match(/^([A-Z])\.\s?(.+)$/); if (!m) return null; const ln = norm(m[2]); const ini = m[1].toLowerCase(); if (!ln) return null; const cands = Object.keys(players).filter((k) => players[k].team === tm && k.endsWith(ln)); return cands.find((k) => k.startsWith(ini)) || cands[0] || null; };
+  const bump = (k, f) => { if (!k) return; players[k][f] = (players[k][f] || 0) + 1; players[k].pbp = true; };
+  drives.forEach((d) => { const tm0 = (d.team && d.team.abbreviation) || ""; const tm = TM[tm0] || tm0; (d.plays || []).forEach((pl) => {
+    const txt = pl.text || ""; if (/[A-Z]\.[A-Za-z'\-]+ (?:pass|left|right|up the middle|scrambles|rush|run)/.test(txt)) any = true; const yds = num(pl.statYardage); if (yds < 40 || /no play/i.test(txt) || /nullified/i.test(txt)) return;
+    const td = !!pl.scoringPlay && /touchdown/i.test(txt); const name = "([A-Z]\\.[A-Za-z'\\-]+(?: (?:Jr|Sr|II|III|IV)\\.?)?)"; let m;
+    if ((m = txt.match(new RegExp(name + " pass .*? to " + name)))) { const q = find(m[1], tm), r = find(m[2], tm); bump(q, "p40"); bump(r, "c40"); if (td) { bump(q, "ptd40"); bump(r, "rectd40"); } }
+    else if ((m = txt.match(new RegExp(name + " (?:left|right|up the middle|middle|scrambles|rush|run)")))) { const r = find(m[1], tm); bump(r, "r40"); if (td) bump(r, "rtd40"); }
+  }); });
+  // Mark every player in a game with readable play-by-play, so the long-based fallback is not double counted for players with no big plays.
+  if (any) Object.keys(players).forEach((k) => { const t = players[k].team; if (drives.some((d) => (TM[(d.team && d.team.abbreviation) || ""] || (d.team && d.team.abbreviation)) === t)) players[k].pbp = true; });
+  return any;
+}
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*"); res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=60");
@@ -35,10 +50,11 @@ module.exports = async (req, res) => {
             if (cat.name === "interceptions" && teamDef[T]) { teamDef[T].int += num(g("INT")); teamDef[T].td += num(g("TD")); }
             if (cat.name === "fumbles" && teamDef[T] && cat.name === "fumbles") { teamDef[T].fr += num(g("REC")); }
           }); }); });
+        try { countBigPlays(s, players, TM); } catch (e2) { /* fall back to box-score longs */ }
         Object.keys(teamDef).forEach((t) => { const d = teamDef[t]; const pa = d.pa; const paPts = pa === 0 ? 14 : pa <= 6 ? 10 : pa <= 13 ? 7 : pa <= 20 ? 3 : pa <= 27 ? 0 : pa <= 34 ? -1 : -4; dst[t] = { ...d, pts: Math.round((d.sack + d.int * 2 + d.fr * 2 + d.td * 6 + paPts) * 100) / 100, live, done }; });
       } catch (err) { /* skip game */ }
     }));
     Object.keys(players).forEach((k) => { players[k].pts = scoreLine(players[k]); });
-    res.status(200).json({ at: Date.now(), week: j.week && j.week.number, games, players, dst, note: "Kicker distance tiers approximated from FG count and long; DEF fumble recoveries from the box score; safeties and blocked kicks not counted." });
+    res.status(200).json({ at: Date.now(), week: j.week && j.week.number, games, players, dst, note: "40+ plays and 40+ TDs counted from play-by-play when ESPN provides drives, else from box-score longs. Kicker distance tiers approximated from FG count and long; DEF fumble recoveries from the box score; safeties and blocked kicks not counted." });
   } catch (e) { res.status(500).json({ error: e.message }); }
 };
