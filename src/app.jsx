@@ -129,7 +129,7 @@ function seasonActual(p) { let pts = 0, g = 0; const weeks = new Set([...Object.
 function actualOf(p, week) { if (!p) return null; const a = (ACT_BAKED[week] && ACT_BAKED[week][p.id]) || (ACT && ACT[week] && ACT[week][p.id]); if (a) return { pts: a.pts, line: a.line || "", done: true, live: false, exact: !!(ACT_BAKED[week] && ACT_BAKED[week][p.id]) }; const lv = liveOf(p, week); if (lv && (lv.live || lv.done)) return lv; return null; }
 function liveOf(p, week) { if (!LIVE || LIVE.week !== week || !p) return null; if (p.p === "DEF") { const d = LIVE.dst && LIVE.dst[p.t]; return d ? { pts: d.pts, live: d.live, done: d.done, line: `${d.sack} sk, ${d.int} int, ${d.fr} fr, ${d.td} td, ${d.pa} pa` } : null; } const r = LIVE.players && LIVE.players[normName(p.n)]; if (!r) { const g = LIVE.games && LIVE.games.find((x) => x.home === p.t || x.away === p.t); return g ? { pts: 0, live: g.live, done: g.done, line: g.done ? "no stats" : "no stats yet" } : null; } const parts = []; if (r.att) parts.push(`${r.py} pass yds, ${r.ptd} TD${r.int ? `, ${r.int} INT` : ""}`); if (r.car) parts.push(`${r.car} car ${r.ry} yds${r.rtd ? `, ${r.rtd} TD` : ""}`); if (r.rec || r.tgt) parts.push(`${r.rec}/${r.tgt || r.rec} rec ${r.recy} yds${r.rectd ? `, ${r.rectd} TD` : ""}`); if (r.fgm != null) parts.push(`${r.fgm} FG, ${r.xp} XP`); if (r.fl) parts.push(`${r.fl} fumble lost`); return { pts: r.pts, live: r.live, done: r.done, line: parts.join("; ") || "no stats yet" }; }
 // actual-so-far plus projection for players who have not played
-function liveTotal(L, byId, week) { let pts = 0, played = 0, proj = 0; SLOTS.forEach((s0) => { const p = L[s0.k] ? byId[L[s0.k]] : null; if (!p) return; const lv = actualOf(p, week); if (lv) { pts += lv.pts; played += lv.done ? 1 : 0; } else proj += wkPts(p, week); }); return { pts: Math.round(pts * 100) / 100, proj: Math.round(proj * 10) / 10, total: Math.round((pts + proj) * 10) / 10, played }; }
+function liveTotal(L, byId, week) { let pts = 0, played = 0, proj = 0; SLOTS.forEach((s0) => { const p = L[s0.k] ? byId[L[s0.k]] : null; if (!p) return; const lv = actualOf(p, week); if (lv) { pts += lv.pts; played += lv.done ? 1 : 0; if (lv.live && !lv.done) proj += wkPts(p, week) * gameRemain(p.t, week); } else proj += wkPts(p, week); }); return { pts: Math.round(pts * 100) / 100, proj: Math.round(proj * 10) / 10, total: Math.round((pts + proj) * 10) / 10, played }; }
 function nflScore(home, away) { if (!NFLSC || !NFLSC.games) return null; return NFLSC.games.find((g) => g.home === home && g.away === away) || null; }
 function vegasUsed(p, week) { return vegasFresh(week) && vegasPts(p) != null; }
 let VHIST = null;
@@ -144,7 +144,7 @@ const TEAM_COLOR = Object.fromEntries(Object.keys(TEAM_PAL).map((t) => [t, TEAM_
 const TEAM_BYE = {};
 TEAMS.forEach((t) => { for (let w = 5; w <= 14; w++) { if (!NFL[w][t]) { TEAM_BYE[t] = w; break; } } });
 
-const BUILD = "v140, Dec 19 2026";
+const BUILD = "v141, Dec 19 2026";
 const ME = "Donnie Dimes";
 // Colors pulled from each team's Yahoo avatar; monograms in place of the avatars themselves
 const LEAGUE_STYLE = { "Donnie Dimes": { bg: "#0B2265", fg: "#FFFFFF", mono: "DD", logo: true }, "Spictaculous": { bg: "#C8102E", fg: "#FFFFFF", mono: "SPC" }, "Team Riggo": { bg: "#111111", fg: "#C9A227", mono: "RIG" }, "SOULTRAIN": { bg: "#1B8A3C", fg: "#0B1F12", mono: "SOUL" }, "Nothing Else Matters": { bg: "#5B2A86", fg: "#F2A7CF", mono: "NEM" }, "The Manglers": { bg: "#1A1A1A", fg: "#B8BEC8", mono: "MNG" }, "Underdog": { bg: "#B3261E", fg: "#F6E9D6", mono: "UDG" }, "The Fun Brunch": { bg: "#1E5BB8", fg: "#7DE39A", mono: "FUN" }, "What Would Breesus Do": { bg: "#D0021B", fg: "#FFFFFF", mono: "WWBD" }, "USC_Nemo": { bg: "#5A2E8C", fg: "#F5A54A", mono: "NEMO" }, "2 Cups of Rice": { bg: "#7A3FA0", fg: "#FFFFFF", mono: "2CR" }, "BIG DADDY": { bg: "#2E8B57", fg: "#DFF5E6", mono: "BIG" }, "Brafferton Beast II": { bg: "#C62828", fg: "#9CC0FF", mono: "BBII" }, "Knappachino": { bg: "#E0B23C", fg: "#2A2000", mono: "KNAP" } };
@@ -317,7 +317,9 @@ function lockedOf(p, week) { if (!p) return false; const a = actualOf(p, week); 
 // Best lineup that respects locks: started players stay where they are; open slots fill from players who have not played.
 function bestLineupLocked(players, week, current) { const L = {}; const used = new Set(); SLOTS.forEach((s0) => { const id = current && current[s0.k]; const p = id && players.find((x) => x.id === id); if (p && lockedOf(p, week)) { L[s0.k] = id; used.add(id); } }); const avail = players.filter((p) => !used.has(p.id) && !lockedOf(p, week) && wkMetric(p, week) > 0).sort((a, b) => wkMetric(b, week) - wkMetric(a, week)); SLOTS.forEach((s0) => { if (L[s0.k]) return; const p = avail.find((x) => !used.has(x.id) && s0.elig.includes(x.p)); L[s0.k] = p ? p.id : null; if (p) used.add(p.id); }); return L; }
 // Points for a slot: actual once his game has started, projection before.
-function slotPts(p, week) { if (!p) return 0; const a = actualOf(p, week); return a && (a.done || a.live) ? a.pts : wkPts(p, week); }
+function gameRemain(team, week) { if (!NFLSC || !NFLSC.games) return 0.5; const g = NFLSC.games.find((x) => x.home === team || x.away === team); if (!g) return 0.5; if (g.done || g.state === "post") return 0; if (g.state === "pre" || !g.period) return 1; if (g.period > 4) return 0.03; const m = /^(\d+):(\d+)/.exec(g.clock || ""); const left = m ? parseInt(m[1], 10) + parseInt(m[2], 10) / 60 : 0; return Math.max(0, Math.min(1, ((4 - g.period) * 15 + left) / 60)); }
+function projFinal(p, week) { if (!p) return 0; const a = actualOf(p, week); if (!a) return wkPts(p, week); if (a.done || !a.live) return a.pts; return a.pts + wkPts(p, week) * gameRemain(p.t, week); }
+function slotPts(p, week) { return projFinal(p, week); }
 function lineupTotal(L, byId, week, season) { const val = season ? seasonPts : (p) => wkPts(p, week); return SLOTS.reduce((t, s) => t + (L[s.k] && byId[L[s.k]] ? val(byId[L[s.k]]) : 0), 0); }
 function sanitizeLineup(L, byId) { if (!L) return null; const out = {}; SLOTS.forEach((s) => { const p = L[s.k] ? byId[L[s.k]] : null; out[s.k] = p && p.status !== "ir" && s.elig.includes(p.p) ? p.id : null; }); return out; }
 function teamStrength(ids) { const players = ids.map((id) => POOL_BY_ID[id]).filter(Boolean); const byId = Object.fromEntries(players.map((p) => [p.id, p])); const L = bestLineup(players, NEUTRAL_WEEK, true); return { total: lineupTotal(L, byId, NEUTRAL_WEEK, true), L, players, byId }; }
@@ -1403,7 +1405,7 @@ textarea.notes{min-height:120px;resize:vertical;line-height:1.5}
 .h2hp .nm{display:flex;flex-direction:column;min-width:0}
 .h2hp .nm b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .h2hp .nm small{font-size:11px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.h2hp .v{font-size:18px;font-weight:800;margin-left:auto}
+.h2hp .v{font-size:18px;font-weight:800;margin-left:auto;text-align:center}.h2hp .v small{display:block;font-size:10px;font-weight:700;color:var(--go);letter-spacing:.02em}
 .h2hp.r .v{margin-left:0;margin-right:auto}
 .h2hm{display:flex;flex-direction:column;align-items:center;gap:2px}
 .h2hm .slot{font-size:10px;font-weight:800;letter-spacing:.1em;color:var(--ink3)}
@@ -3201,7 +3203,7 @@ function RankingsView({ week, owner, watch, onWatch, onPlayer }) {
 function MatchupView({ week, lineup, byId, bench, opp, oppName, myLive, onPlayer, onTeam, onCoach, onBox, results }) {
   if (!opp) return <section className="card"><div className="empty">No opponent this week.</div></section>;
   const mine = SLOTS.map((s0) => ({ s: s0, p: lineup[s0.k] ? byId[lineup[s0.k]] : null })); const theirs = SLOTS.map((s0) => ({ s: s0, p: opp.L[s0.k] ? opp.byId[opp.L[s0.k]] : null }));
-  const val = (p) => { if (!p) return 0; const a = actualOf(p, week); return a ? a.pts : wkPts(p, week); };
+  const val = (p) => projFinal(p, week); const inPlay = (p) => { const a = p ? actualOf(p, week) : null; return a && a.live && !a.done ? a : null; };
   const myT = mine.reduce((a, x) => a + val(x.p), 0), opT = theirs.reduce((a, x) => a + val(x.p), 0); const wp = winProb(myT, opT);
   const rows = SLOTS.map((s0, i) => ({ s: s0, a: mine[i].p, b: theirs[i].p, d: val(mine[i].p) - val(theirs[i].p) }));
   const decisive = [...rows].sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 3);
@@ -3221,9 +3223,9 @@ function MatchupView({ week, lineup, byId, bench, opp, oppName, myLive, onPlayer
       <section className="card"><div className="ch"><h2 className="cond">Slot by slot</h2><span className="aux">edge per slot</span></div>
         {rows.map(({ s: s0, a, b, d }) => (
           <div key={s0.k} className="h2h">
-            <button className="h2hp" onClick={() => a && onPlayer(a.id)}>{a ? <><Badge p={a} /><span className="nm"><b>{shortName(a)}</b><small>{a.t} {matchup(a.t, week).line}</small></span></> : <span className="muted">Empty</span>}<span className="v cond">{a ? fmt1(val(a)) : "–"}</span></button>
+            <button className="h2hp" onClick={() => a && onPlayer(a.id)}>{a ? <><Badge p={a} /><span className="nm"><b>{shortName(a)}</b><small>{a.t} {matchup(a.t, week).line}</small></span></> : <span className="muted">Empty</span>}<span className="v cond">{a ? fmt1(val(a)) : "–"}{a && inPlay(a) ? <small>{fmt1(inPlay(a).pts)} in</small> : null}</span></button>
             <div className="h2hm"><span className="slot cond">{s0.label}</span><span className={"d cond " + (d > 0.5 ? "up" : d < -0.5 ? "dn" : "")}>{signed(d)}</span></div>
-            <button className="h2hp r" onClick={() => b && onPlayer(b.id)}><span className="v cond">{b ? fmt1(val(b)) : "–"}</span>{b ? <><span className="nm r"><b>{shortName(b)}</b><small>{b.t} {matchup(b.t, week).line}</small></span><Badge p={b} /></> : <span className="muted">Empty</span>}</button>
+            <button className="h2hp r" onClick={() => b && onPlayer(b.id)}><span className="v cond">{b ? fmt1(val(b)) : "–"}{b && inPlay(b) ? <small>{fmt1(inPlay(b).pts)} in</small> : null}</span>{b ? <><span className="nm r"><b>{shortName(b)}</b><small>{b.t} {matchup(b.t, week).line}</small></span><Badge p={b} /></> : <span className="muted">Empty</span>}</button>
           </div>))}
       </section>
     </div><div className="col">
