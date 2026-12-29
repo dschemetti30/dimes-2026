@@ -144,7 +144,7 @@ const TEAM_COLOR = Object.fromEntries(Object.keys(TEAM_PAL).map((t) => [t, TEAM_
 const TEAM_BYE = {};
 TEAMS.forEach((t) => { for (let w = 5; w <= 14; w++) { if (!NFL[w][t]) { TEAM_BYE[t] = w; break; } } });
 
-const BUILD = "v162, Dec 29 2026";
+const BUILD = "v163, Dec 29 2026";
 const ME = "Donnie Dimes";
 // Colors pulled from each team's Yahoo avatar; monograms in place of the avatars themselves
 const LEAGUE_STYLE = { "Donnie Dimes": { bg: "#0B2265", fg: "#FFFFFF", mono: "DD", logo: true }, "Spictaculous": { bg: "#C8102E", fg: "#FFFFFF", mono: "SPC" }, "Team Riggo": { bg: "#111111", fg: "#C9A227", mono: "RIG" }, "SOULTRAIN": { bg: "#1B8A3C", fg: "#0B1F12", mono: "SOUL" }, "Nothing Else Matters": { bg: "#5B2A86", fg: "#F2A7CF", mono: "NEM" }, "The Manglers": { bg: "#1A1A1A", fg: "#B8BEC8", mono: "MNG" }, "Underdog": { bg: "#B3261E", fg: "#F6E9D6", mono: "UDG" }, "The Fun Brunch": { bg: "#1E5BB8", fg: "#7DE39A", mono: "FUN" }, "What Would Breesus Do": { bg: "#D0021B", fg: "#FFFFFF", mono: "WWBD" }, "USC_Nemo": { bg: "#5A2E8C", fg: "#F5A54A", mono: "NEMO" }, "2 Cups of Rice": { bg: "#7A3FA0", fg: "#FFFFFF", mono: "2CR" }, "BIG DADDY": { bg: "#2E8B57", fg: "#DFF5E6", mono: "BIG" }, "Brafferton Beast II": { bg: "#C62828", fg: "#9CC0FF", mono: "BBII" }, "Knappachino": { bg: "#E0B23C", fg: "#2A2000", mono: "KNAP" } };
@@ -2588,7 +2588,7 @@ function HomeView({ week, actions, lineup, isSaved, byId, bench, irList, myTotal
 
       <section className="board">
         <div className="kick"><span><b>Week {week}</b> {myLive ? "live" : "projected"}</span><span>{weekSunday(week)}</span></div>
-        <div className="side"><div><div className="who cond">Dimes</div><div className="sub">{myLive ? `${fmt1(myLive.pts)} scored, ${fmt1(myLive.proj)} projected to come` : isSaved ? "Your lineup" : "Auto lineup"}</div></div><div className="tot cond">{fmt1(myT)}</div></div>
+        <div className="side"><div style={{ display: "flex", gap: 10, alignItems: "center", minWidth: 0 }}><TeamMark team={ME} size={36} /><div style={{ minWidth: 0 }}><div className="who cond">Dimes</div><div className="sub">{myLive ? `${fmt1(myLive.pts)} scored, ${fmt1(myLive.proj)} projected to come` : isSaved ? "Your lineup" : "Auto lineup"}</div></div></div><div className="tot cond">{fmt1(myT)}</div></div>
         {opp ? (<>
           <div className="bars"><i className="m" style={{ width: `${(myTotal / tot) * 100}%` }} /><i className="t" style={{ width: `${(opp.total / tot) * 100}%` }} /></div>
           <div className="side"><div style={{ display: "flex", gap: 10, alignItems: "center", minWidth: 0 }}><TeamMark team={oppName} size={36} /><div style={{ minWidth: 0 }}><div className="who cond">{oppName}</div><div className="sub">{opp.live ? `${fmt1(opp.live.pts)} scored, ${fmt1(opp.live.proj)} to come` : `Their best lineup${opp.onBye.length ? `, ${opp.onBye.length} on bye` : ""}`}</div></div></div><div className="tot cond">{fmt1(opT)}</div></div>
@@ -3283,7 +3283,7 @@ function MatchupView({ week, lineup, byId, bench, opp, oppName, myLive, onPlayer
     <div className="cols"><div className="col">
       <section className="board">
         <div className="kick"><span><b>Week {week}</b> {myLive ? "live" : "projected"}</span><span>{Math.round(wp * 100)}% to win</span></div>
-        <div className="side"><div><div className="who cond">Dimes</div><div className="sub">{myLive ? `${fmt1(myLive.pts)} in, ${fmt1(myLive.proj)} to come` : "Your lineup"}</div></div><div className="tot cond">{fmt1(myT)}</div></div>
+        <div className="side"><div style={{ display: "flex", gap: 10, alignItems: "center", minWidth: 0 }}><TeamMark team={ME} size={36} /><div style={{ minWidth: 0 }}><div className="who cond">Dimes</div><div className="sub">{myLive ? `${fmt1(myLive.pts)} in, ${fmt1(myLive.proj)} to come` : "Your lineup"}</div></div></div><div className="tot cond">{fmt1(myT)}</div></div>
         <div className="vbar"><i style={{ width: `${Math.round(wp * 100)}%` }} /></div>
         <div className="side"><div style={{ display: "flex", gap: 10, alignItems: "center" }}><TeamMark team={oppName} size={36} /><div><div className="who cond">{oppName}</div><div className="sub">{opp.live ? `${fmt1(opp.live.pts)} in, ${fmt1(opp.live.proj)} to come` : TLINE && TLINE[week] && TLINE[week][oppName] ? "Their Yahoo lineup" : "Their best lineup (our guess)"}</div></div></div><div className="tot cond">{fmt1(opT)}</div></div>
         <div className="btns"><button className="btn ghost" onClick={onBox}>Box score</button><button className="btn ghost" onClick={onTeam}>Scout {lastWord(oppName)}</button><button className="btn ghost" onClick={onCoach}>Game plan</button></div>
