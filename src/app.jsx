@@ -144,7 +144,7 @@ const TEAM_COLOR = Object.fromEntries(Object.keys(TEAM_PAL).map((t) => [t, TEAM_
 const TEAM_BYE = {};
 TEAMS.forEach((t) => { for (let w = 5; w <= 14; w++) { if (!NFL[w][t]) { TEAM_BYE[t] = w; break; } } });
 
-const BUILD = "v161, Dec 29 2026";
+const BUILD = "v162, Dec 29 2026";
 const ME = "Donnie Dimes";
 // Colors pulled from each team's Yahoo avatar; monograms in place of the avatars themselves
 const LEAGUE_STYLE = { "Donnie Dimes": { bg: "#0B2265", fg: "#FFFFFF", mono: "DD", logo: true }, "Spictaculous": { bg: "#C8102E", fg: "#FFFFFF", mono: "SPC" }, "Team Riggo": { bg: "#111111", fg: "#C9A227", mono: "RIG" }, "SOULTRAIN": { bg: "#1B8A3C", fg: "#0B1F12", mono: "SOUL" }, "Nothing Else Matters": { bg: "#5B2A86", fg: "#F2A7CF", mono: "NEM" }, "The Manglers": { bg: "#1A1A1A", fg: "#B8BEC8", mono: "MNG" }, "Underdog": { bg: "#B3261E", fg: "#F6E9D6", mono: "UDG" }, "The Fun Brunch": { bg: "#1E5BB8", fg: "#7DE39A", mono: "FUN" }, "What Would Breesus Do": { bg: "#D0021B", fg: "#FFFFFF", mono: "WWBD" }, "USC_Nemo": { bg: "#5A2E8C", fg: "#F5A54A", mono: "NEMO" }, "2 Cups of Rice": { bg: "#7A3FA0", fg: "#FFFFFF", mono: "2CR" }, "BIG DADDY": { bg: "#2E8B57", fg: "#DFF5E6", mono: "BIG" }, "Brafferton Beast II": { bg: "#C62828", fg: "#9CC0FF", mono: "BBII" }, "Knappachino": { bg: "#E0B23C", fg: "#2A2000", mono: "KNAP" } };
@@ -262,9 +262,13 @@ function sourceSkill() {
 }
 function skillMult(k, pos) { if (!ADAPTIVE) return 1; const S = sourceSkill(); const me = S[k + "|" + pos]; if (!me || me.n < 20) return 1; const peers = ["fi", "fbg", "pffp", "athp", "yhp", "yh", "ath"].map((x) => S[x + "|" + pos]).filter((x) => x && x.n >= 20); if (peers.length < 2) return 1; const avg = peers.reduce((a, x) => a + x.mae, 0) / peers.length; return Math.max(0.6, Math.min(1.5, Math.round((avg / me.mae) * 100) / 100)); }
 function xfpOf(p) { return p && XFP && XFP.p ? XFP.p[p.id] || null : null; }
+// Weeks where Footballguys has published a full slate. A player missing from every weekly source in such a week is treated as out (season-long injuries, cuts, practice-squad names).
+const FULL_WEEKS = new Set(Object.keys(WEEKLY).filter((w) => Object.values(WEEKLY[w]).filter((x) => x && x.fbg).length >= 150).map(Number));
+function noWeekSource(p, week) { if (!FULL_WEEKS.has(week) || !p || p.custom) return false; const wk = weekly(p, week); return !(wk && (wk.fi != null || wk.fbg || wk.pffp != null || wk.athp != null || wk.yhp != null)); }
 function wkBreakdown(p, week) {
   const parts = [];
   const wk = weekly(p, week);
+  if (noWeekSource(p, week)) return { v: 0, parts: [{ k: "nosrc", label: `No Week ${week} projection`, v: 0, w: 0, note: "Not listed by Footballguys or any other weekly source this week, which means he is out, cut or not expected to play. Treated as zero." }] };
   if (wk && wk.fi != null) { if (wk.fi === 0 && ((wk.fbg && wk.fbg[0] > 2) || (wk.pffp != null && wk.pffp > 2))) parts.push({ k: "fi", label: `Fantasy Index wk ${week}`, v: 0, w: 0, note: "projects zero, which usually means they expect him to sit; left out of the average" }); else parts.push({ k: "fi", label: `Fantasy Index wk ${week}`, v: wk.fi, w: 1.2 }); }
   if (wk && wk.fbg) { if (wk.fbg[0] === 0 && ((wk.fi != null && wk.fi > 2) || (wk.pffp != null && wk.pffp > 2))) parts.push({ k: "fbg", label: `Footballguys wk ${week}`, v: 0, w: 0, note: "projects zero, which usually means they expect him to sit; left out of the average" }); else parts.push({ k: "fbg", label: `Footballguys wk ${week}`, v: wk.fbg[0], w: 1.2, floor: wk.fbg[1], up: wk.fbg[2] }); }
   if (wk && wk.pffp != null) parts.push({ k: "pffp", label: `PFF wk ${week}`, v: wk.pffp, w: 1.2 });
@@ -337,6 +341,45 @@ function winProb(a, b) { return normCdf((a - b) / (SCORE_SD * Math.SQRT2)); }
 const POS_SD = { QB: 7.5, RB: 7, WR: 6.5, TE: 5.5, K: 3.5, DEF: 6 };
 function slotVar(p, week) { if (!p) return 0; const a = actualOf(p, week); const frac = !a ? 1 : (a.done || !a.live) ? 0 : gameRemain(p.t, week); const sd = (POS_SD[p.p] || 6) * 1.25; return sd * sd * frac; }
 function winProbLive(mineP, theirsP, week) { const tot = (arr) => arr.reduce((a, p) => a + projFinal(p, week), 0); const v = (arr) => arr.reduce((a, p) => a + slotVar(p, week), 0); const d = tot(mineP) - tot(theirsP); const sd = Math.sqrt(v(mineP) + v(theirsP)); if (sd < 0.5) return d > 0 ? 1 : d < 0 ? 0 : 0.5; return normCdf(d / sd); }
+// Matchup simulation. Each player's score is drawn around his projection with a spread by position, scaled by how much of his game is left. Draws share a game factor (both teams in one game move together: pace, scoring) and a team factor (an offense's players rise and fall together); a defense moves against the offense it faces. Finished players are fixed. Seeded, so the same inputs give the same answer.
+const SIM_W = { game: 0.22, team: 0.3 };
+function simPrep(p, week) { const a = actualOf(p, week); const frac = !a ? 1 : (a.done || !a.live) ? 0 : gameRemain(p.t, week); const mu = projFinal(p, week); const fixed = a ? a.pts : 0; const rem = Math.max(0, mu - fixed); const sd = (POS_SD[p.p] || 6) * 1.25 * Math.sqrt(frac); const m = matchup(p.t, week); const opp = m.opp || "BYE"; return { p, fixed, rem, sd: rem > 0 ? sd : 0, frac, team: p.t, opp, game: [p.t, opp].sort().join("-"), def: p.p === "DEF" }; }
+function simMatch(mineP, theirsP, week, n, seed) {
+  n = n || 2000; const A = mineP.filter(Boolean).map((p) => simPrep(p, week)), B = theirsP.filter(Boolean).map((p) => simPrep(p, week));
+  const all = [...A, ...B]; const games = [...new Set(all.map((x) => x.game))], teams = [...new Set(all.flatMap((x) => [x.team, x.opp]))];
+  const rng = mulberry32((seed || 17) * 7919 + week * 131); let spare = null;
+  const gauss = () => { if (spare != null) { const v = spare; spare = null; return v; } const u = Math.max(rng(), 1e-12), v = rng(); const r = Math.sqrt(-2 * Math.log(u)); spare = r * Math.sin(2 * Math.PI * v); return r * Math.cos(2 * Math.PI * v); };
+  const wG = Math.sqrt(SIM_W.game), wT = Math.sqrt(SIM_W.team), wE = Math.sqrt(1 - SIM_W.game - SIM_W.team);
+  all.forEach((x) => { const cv = x.rem > 0 ? Math.min(x.sd / x.rem, 1.1) : 0; x.s = Math.sqrt(Math.log(1 + cv * cv)); });
+  const my = new Float64Array(n), th = new Float64Array(n), myRem = new Float64Array(n), thRem = new Float64Array(n); let wins = 0, ties = 0;
+  for (let i = 0; i < n; i++) {
+    const G = {}, T = {}; for (const g of games) G[g] = gauss(); for (const t of teams) T[t] = gauss();
+    const draw = (x) => { if (x.rem <= 0) return 0; const z = x.def ? wG * -G[x.game] + wT * -T[x.opp] + wE * gauss() : wG * G[x.game] + wT * T[x.team] + wE * gauss(); return x.rem * Math.exp(x.s * z - (x.s * x.s) / 2); };
+    let a = 0, ar = 0, b = 0, br = 0; for (const x of A) { const d = draw(x); a += x.fixed + d; ar += d; } for (const x of B) { const d = draw(x); b += x.fixed + d; br += d; }
+    my[i] = a; th[i] = b; myRem[i] = ar; thRem[i] = br; if (a > b) wins++; else if (a === b) ties++;
+  }
+  const q = (arr, f) => { const c = Array.from(arr).sort((x, y) => x - y); return c[Math.min(c.length - 1, Math.floor(f * c.length))]; };
+  const fixedA = A.reduce((t, x) => t + x.fixed, 0), fixedB = B.reduce((t, x) => t + x.fixed, 0);
+  const left = (arr) => arr.filter((x) => x.rem > 0).map((x) => x.p);
+  const myMed = q(my, 0.5), thMed = q(th, 0.5);
+  const needB = Math.max(0, myMed - fixedB), needA = Math.max(0, thMed - fixedA);
+  let hitB = 0, hitA = 0; for (let i = 0; i < n; i++) { if (thRem[i] >= needB) hitB++; if (myRem[i] >= needA) hitA++; }
+  return { p: (wins + ties / 2) / n, n, my: { lo: q(my, 0.1), med: myMed, hi: q(my, 0.9), fixed: fixedA, left: left(A), remMed: q(myRem, 0.5) }, their: { lo: q(th, 0.1), med: thMed, hi: q(th, 0.9), fixed: fixedB, left: left(B), remMed: q(thRem, 0.5) }, needB, needA, hitB: hitB / n, hitA: hitA / n };
+}
+const SIM_CACHE = new Map();
+function memoSim(key, fn) { if (SIM_CACHE.has(key)) return SIM_CACHE.get(key); const v = fn(); if (SIM_CACHE.size > 40) SIM_CACHE.delete(SIM_CACHE.keys().next().value); SIM_CACHE.set(key, v); return v; }
+// Lineup that maximizes win chance against a known opposing lineup: start from the max-points lineup, then try bench-for-starter swaps and keep any that raise the simulated win chance. Locked players stay put.
+function optimizeLineup(players, week, baseL, theirsP) {
+  const byId = Object.fromEntries(players.map((p) => [p.id, p])); let L = { ...baseL }; const sl = (LL) => SLOTS.map((s0) => (LL[s0.k] ? byId[LL[s0.k]] : null));
+  const N = 700; let best = simMatch(sl(L), theirsP, week, N, 5).p; const start = best; const moves = [];
+  for (let iter = 0; iter < 5; iter++) {
+    let bestMove = null;
+    const used = new Set(Object.values(L).filter(Boolean)); const bench = players.filter((p) => !used.has(p.id) && !lockedOf(p, week) && wkPts(p, week) > 0);
+    SLOTS.forEach((s0) => { const cur = L[s0.k] ? byId[L[s0.k]] : null; if (cur && lockedOf(cur, week)) return; bench.forEach((c) => { if (!s0.elig.includes(c.p)) return; const trial = { ...L, [s0.k]: c.id }; const pr = simMatch(sl(trial), theirsP, week, N, 5).p; if (pr > best + 0.004 && (!bestMove || pr > bestMove.p)) bestMove = { p: pr, trial, text: `${lastName(c.n)} for ${cur ? lastName(cur.n) : "an empty slot"} at ${s0.label}` }; }); });
+    if (!bestMove) break; L = bestMove.trial; best = bestMove.p; moves.push(bestMove.text);
+  }
+  return { L, p: best, start, moves };
+}
 function standingsFrom(scores) {
   const T = {}; LEAGUE_TEAMS.forEach((t) => { T[t] = { team: t, w: 0, l: 0, t: 0, pf: 0, pa: 0, g: 0, seq: [] }; });
   for (let w = 1; w <= REG_WEEKS; w++) {
@@ -2113,7 +2156,7 @@ export default function App() {
   ADAPTIVE = !state || !state.settings || state.settings.adaptive !== false;
   VEGAS = state ? state.vegas || null : null; WX = state ? state.weather || null : null; HEALTH = state ? state.health || null : null; USAGE = state ? state.usage || null : null; NFLSC = state ? state.nfl || null : null; LIVE = state ? state.live || null : null; DEPTH = state ? state.depth || null : null; ACT = state ? state.actuals || null : null; PSNAP = state ? state.projSnap || null : null; NEWSF = state ? state.news || null : null; VHIST = state ? state.vegasHist || null : null; WUSER = state ? state.weeklyUser || null : null; GPUSER = state ? state.gpUser || null : null; PFFUSER = state ? state.pffUser || null : null; TLINE = state ? state.teamLineups || null : null; MY_BOOKS = settings.books || ["FD", "MGM"]; MODEL_W_LIVE = settings.modelW || 0.35;
   const [vegasBusy, setVegasBusy] = useState(false); const [vegasErr, setVegasErr] = useState("");
-  const oppWpRef = useRef(0.5); const [oppWpTick, setOppWpTick] = useState(0);
+  const oppWpRef = useRef(0.5); const [oppWpTick, setOppWpTick] = useState(0); const optRef = useRef(null);
   useEffect(() => {
     if (!state || !loaded.current) return; const base = WEB ? "" : (settings.apiBase || DEFAULT_API).replace(/\/$/, "");
     const pull = async () => { try { const r = await fetch(`${base}/api/scores?week=${week}`, { headers: { Accept: "application/json" } }); if (!r.ok) return; const j = await r.json(); if (j.error) return; setState((s) => (s ? { ...s, nfl: { at: j.at || Date.now(), week, games: j.games || [] } } : s)); const anyLive = (j.games || []).some((g) => g.state === "in" || g.done); if (anyLive) { const lr = await fetch(`${base}/api/live?week=${week}`, { headers: { Accept: "application/json" } }); if (lr.ok) { const lj = await lr.json(); if (!lj.error) setState((s) => { if (!s) return s; const live = { at: lj.at || Date.now(), week, games: lj.games || [], players: lj.players || {}, dst: lj.dst || {} }; const acts = { ...((s.actuals || {})[week] || {}) }; let changed = false; let snap = (s.projSnap || {})[week]; if (!snap) { snap = {}; POOL.forEach((p) => { const v = wkPts(p, week); if (v > 0) snap[p.id] = Math.round(v * 10) / 10; }); } POOL.forEach((p) => { const prev = LIVE; LIVE = live; const lv = liveOf(p, week); LIVE = prev; if (lv && lv.done && !(ACT_BAKED[week] && ACT_BAKED[week][p.id]) && (!acts[p.id] || acts[p.id].pts !== lv.pts)) { acts[p.id] = { pts: lv.pts, line: lv.line, prov: true }; changed = true; } }); const next = { ...s, live }; if (!(s.projSnap || {})[week]) { next.projSnap = { ...(s.projSnap || {}), [week]: snap }; } if (changed) { next.actuals = { ...(s.actuals || {}), [week]: acts }; } return next; }); } } } catch (e) { /* skip */ } };
@@ -2172,7 +2215,9 @@ export default function App() {
   const freeAgents = useMemo(() => POOL.filter((p) => !owner[p.id]).sort((a, b) => pw(b) - pw(a)), [owner]);
   const oppName = MY_SCHEDULE[week] || "";
   const oppIds = state && state.teams[oppName] ? state.teams[oppName] : null;
-  const autoL = useMemo(() => { const mode = settings.lineupMode || "auto"; LINEUP_METRIC = mode === "auto" ? (oppWpRef.current < 0.4 ? "ceil" : oppWpRef.current > 0.62 ? "floor" : "mean") : mode; const qbs = active.filter((p) => p.p === "QB" && wkPts(p, week) > 0).sort((a, b) => wkPts(b, week) - wkPts(a, week)); const oppPs = (oppIds || []).map((id) => POOL_BY_ID[id]).filter(Boolean); LINEUP_CTX = { qbTeams: new Set(qbs.slice(0, 1).map((q) => q.t)), oppTeams: new Set(oppPs.filter((p) => wkPts(p, week) >= 8).map((p) => p.t)) }; const L = bestLineup(active, week); LINEUP_METRIC = "mean"; LINEUP_CTX = null; return L; }, [active, week, settings.lineupMode, oppWpTick, oppIds]);
+  const autoL = useMemo(() => { const mode = settings.lineupMode || "auto"; LINEUP_METRIC = mode === "auto" ? (oppWpRef.current < 0.4 ? "ceil" : oppWpRef.current > 0.62 ? "floor" : "mean") : mode; const qbs = active.filter((p) => p.p === "QB" && wkPts(p, week) > 0).sort((a, b) => wkPts(b, week) - wkPts(a, week)); const oppPs = (oppIds || []).map((id) => POOL_BY_ID[id]).filter(Boolean); LINEUP_CTX = { qbTeams: new Set(qbs.slice(0, 1).map((q) => q.t)), oppTeams: new Set(oppPs.filter((p) => wkPts(p, week) >= 8).map((p) => p.t)) }; let L = bestLineup(active, week); LINEUP_METRIC = "mean"; LINEUP_CTX = null; optRef.current = null;
+    if (mode === "auto" && oppPs.length && week >= currentWeek() && oppName) { const ob = Object.fromEntries(oppPs.map((p) => [p.id, p])); const OL = teamLineupFor(oppName, oppPs, week).L; const theirsP = SLOTS.map((s0) => (OL[s0.k] ? ob[OL[s0.k]] : null)); const base = bestLineup(active, week); const r = optimizeLineup(active, week, base, theirsP); L = r.L; optRef.current = r; }
+    return L; }, [active, week, settings.lineupMode, oppWpTick, oppIds, TLINE && TLINE[week]]);
   const savedL = state ? sanitizeLineup(state.lineups[week], byId) : null;
   const oppWp0 = 0.5;
   const lineup = savedL || autoL; const isSaved = !!savedL;
@@ -2187,8 +2232,8 @@ export default function App() {
   const sim = useMemo(() => { if (!power.length) return null; const proj = (t, w) => { const r = power.find((x) => x.team === t); if (!r) return null; const L = teamLineupFor(t, r.players, w).L; return lineupTotal(L, r.byId, w); }; const sc = playoffScenarios(standings, state ? state.scores || {} : {}, proj, settings.playoffTeams || 6, {}); const out = {}; LEAGUE_TEAMS.forEach((t) => { out[t] = { odds: sc.teamIn[t], expW: sc.expW[t], expSeed: sc.expSeed[t], top: sc.expSeed[t] }; }); return out; }, [power, standings, state && state.scores, settings.playoffTeams]);
   const worstAt = useMemo(() => { const w = {}; POS_LIST.forEach((g) => { const m = active.filter((p) => p.p === g); w[g] = m.length ? Math.min(...m.map(pw)) : 0; }); return w; }, [active]);
   const upgrades = useMemo(() => {
-    const out = []; const L = bestLineup(active, NEUTRAL_WEEK, true);
-    POS_LIST.forEach((g) => { const st = SLOTS.filter((s) => s.elig.length === 1 && s.elig[0] === g).map((s) => (L[s.k] ? byId[L[s.k]] : null)); const weakest = st.length ? Math.min(...st.map((p) => (p ? pw(p) : 0))) : 0; const weakP = st.find((p) => (p ? pw(p) : 0) === weakest) || null; const fa = freeAgents.find((p) => p.p === g && hasProj(p)); if (fa && pw(fa) > weakest + 0.5) out.push({ pos: g, fa, over: weakP, gain: pw(fa) - weakest }); });
+    const out = []; const late = week > REG_WEEKS || week >= MAX_WEEK - 1; const L = late ? bestLineup(active, week) : bestLineup(active, NEUTRAL_WEEK, true); const v = late ? (p) => wkPts(p, week) : pw;
+    POS_LIST.forEach((g) => { const st = SLOTS.filter((s) => s.elig.length === 1 && s.elig[0] === g).map((s) => (L[s.k] ? byId[L[s.k]] : null)); const weakest = st.length ? Math.min(...st.map((p) => (p ? v(p) : 0))) : 0; const weakP = st.find((p) => (p ? v(p) : 0) === weakest) || null; const fa = freeAgents.filter((p) => p.p === g && hasProj(p) && wkPts(p, week) > 0 && !noWeekSource(p, week)).sort((a, b) => v(b) - v(a))[0]; if (fa && v(fa) > weakest + 0.5) out.push({ pos: g, fa, over: weakP, gain: v(fa) - weakest }); });
     return out.sort((a, b) => b.gain - a.gain);
   }, [freeAgents, active, byId]);
 
@@ -2206,7 +2251,8 @@ export default function App() {
     const bL = isSaved ? bestLineupLocked(active, week, lineup) : null; const gainL = bL ? SLOTS.reduce((t, s0) => t + (bL[s0.k] && byId[bL[s0.k]] ? slotPts(byId[bL[s0.k]], week) : 0) - (lineup[s0.k] && byId[lineup[s0.k]] ? slotPts(byId[lineup[s0.k]], week) : 0), 0) : 0;
     if (isSaved && gainL >= 1) a.push({ lvl: "warn", text: `Projections like a different lineup by ${fmt1(gainL)}`, sub: "Only players who have not played yet can move", go: "Compare", do: () => setSheet({ type: "compare" }) });
     if (DEPTH && DEPTH.teams) { const worries = []; SLOTS.forEach((s0) => { const p = lineup[s0.k] ? byId[lineup[s0.k]] : null; if (!p || p.p === "DEF" || p.p === "K") return; const d = depthOf(p); if (!d || d.missing) return; if (d.flag === "battle") worries.push(`${lastName(p.n)} is in an open battle at ${p.p}`); else if (d.order >= 3 || (d.order === 2 && p.p !== "WR")) worries.push(`${lastName(p.n)} is ${p.p}${d.order} behind ${d.ahead.join(", ")}`); }); const recent = (DEPTH.changes || []).filter((c) => Date.now() - (c.at || 0) < 3 * 86400e3 && active.some((p) => p.t === c.t && p.p === c.pos && normName(p.n) === normName(c.name))); if (worries.length || recent.length) a.push({ lvl: recent.some((c) => c.dir === "down") || worries.length ? "warn" : "info", text: recent.length ? recent[0].text : `Depth chart: ${worries[0]}`, sub: [...recent.slice(1).map((c) => c.text), ...worries.slice(recent.length ? 0 : 1)].slice(0, 2).join(" ") || `Two Deep, updated ${DEPTH.updated || "recently"}.`, go: "News", do: () => { setTab("team"); } }); }
-    if (opp) { const wp = winProb(lineupTotal(lineup, byId, week), opp.total); const mode = (settings.lineupMode || "auto") === "auto" ? (wp < 0.4 ? "ceil" : wp > 0.62 ? "floor" : "mean") : settings.lineupMode; if (mode !== "mean" && !isSaved) a.push({ lvl: "info", text: mode === "ceil" ? `Underdog at ${Math.round(wp * 100)}%: auto lineup favors ceiling` : `Favored at ${Math.round(wp * 100)}%: auto lineup favors floor`, sub: mode === "ceil" ? "Stacks with your QB get a small bump; players in your opponent's games get a small penalty. Change the lean in Settings." : "Players in your opponent's games get a small bump as a hedge; stacks a small penalty. Change the lean in Settings.", go: "Settings", do: () => setSheet({ type: "menu" }) }); }
+    if (opp && (settings.lineupMode || "auto") === "auto" && !isSaved && optRef.current) { const r = optRef.current; if (r.moves.length) a.push({ lvl: "info", text: `Auto lineup set for win chance, ${Math.round(r.p * 100)}%`, sub: `${r.moves.join("; ")}. The max-points lineup wins ${Math.round(r.start * 100)}%; the sim prefers this one against their lineup. Change the lean in Settings.`, go: "Matchup", do: () => setTab("matchup") }); }
+    if (opp && (settings.lineupMode || "auto") !== "auto") { const wp = winProb(lineupTotal(lineup, byId, week), opp.total); const mode = settings.lineupMode; if (mode !== "mean" && !isSaved) a.push({ lvl: "info", text: mode === "ceil" ? `Underdog at ${Math.round(wp * 100)}%: auto lineup favors ceiling` : `Favored at ${Math.round(wp * 100)}%: auto lineup favors floor`, sub: mode === "ceil" ? "Stacks with your QB get a small bump; players in your opponent's games get a small penalty. Change the lean in Settings." : "Players in your opponent's games get a small bump as a hedge; stacks a small penalty. Change the lean in Settings.", go: "Settings", do: () => setSheet({ type: "menu" }) }); }
     if (!isSaved && week >= currentWeek()) a.push({ lvl: "info", text: "Lineup is on auto", sub: `Projected best, ${fmt1(myTotal)} pts. Lock it in once you have read the news.`, go: "Lock in", do: () => { autoFill(); showToast(`Week ${week} lineup set.`); } });
     if (upgrades.length) a.push({ lvl: "info", text: `${upgrades[0].fa.n} is on the wire`, sub: `${upgrades[0].fa.p}, projects ${signed(upgrades[0].gain)} over ${upgrades[0].over ? lastName(upgrades[0].over.n) : "an empty slot"}`, go: "Look", do: () => setSheet({ type: "player", id: upgrades[0].fa.id }) });
     if (active.length > ROSTER_LIMIT) a.push({ lvl: "bad", text: `Roster over the limit (${active.length} of ${ROSTER_LIMIT})`, sub: "Yahoo will not let this stand", go: "Fix", do: () => setTab("team") });
@@ -2247,7 +2293,7 @@ export default function App() {
   const removeLeg = (id) => update((s) => ({ ...s, slip: (s.slip || []).filter((l) => l.id !== id) }));
   const clearSlip = () => update((s) => ({ ...s, slip: [] }));
   const [pushErr, setPushErr] = useState("");
-  const rosterKeys = () => sortRoster(state.roster).filter((p) => p.p !== "DEF").map((p) => hkey(p));
+  const rosterKeys = () => { const mine = sortRoster(state.roster).filter((p) => p.p !== "DEF").map((p) => hkey(p)); const theirs = opp ? SLOTS.map((s0) => (opp.L[s0.k] ? opp.byId[opp.L[s0.k]] : null)).filter((p) => p && p.p !== "DEF").map((p) => hkey(p)) : []; return [...new Set([...mine, ...theirs])]; };
   const enablePush = async () => {
     try { if (!("serviceWorker" in navigator) || !("PushManager" in window)) { setPushErr("This browser cannot receive push (on iPhone, add to Home Screen first)."); return; }
       const reg = await navigator.serviceWorker.register("/sw.js"); const perm = await Notification.requestPermission(); if (perm !== "granted") { setPushErr("Permission was not granted."); return; }
@@ -3222,7 +3268,11 @@ function MatchupView({ week, lineup, byId, bench, opp, oppName, myLive, onPlayer
   if (!opp) return <section className="card"><div className="empty">No opponent this week.</div></section>;
   const mine = SLOTS.map((s0) => ({ s: s0, p: lineup[s0.k] ? byId[lineup[s0.k]] : null })); const theirs = SLOTS.map((s0) => ({ s: s0, p: opp.L[s0.k] ? opp.byId[opp.L[s0.k]] : null }));
   const val = (p) => projFinal(p, week); const inPlay = (p) => { const a = p ? actualOf(p, week) : null; return a && a.live && !a.done ? a : null; };
-  const myT = mine.reduce((a, x) => a + val(x.p), 0), opT = theirs.reduce((a, x) => a + val(x.p), 0); const wp = winProbLive(mine.map((x) => x.p), theirs.map((x) => x.p), week);
+  const myT = mine.reduce((a, x) => a + val(x.p), 0), opT = theirs.reduce((a, x) => a + val(x.p), 0);
+  const simKey = JSON.stringify([lineup, opp.L, week, myLive && myLive.pts, opp.live && opp.live.pts, LIVE && LIVE.at, NFLSC && NFLSC.at]); const sim = memoSim(simKey, () => simMatch(mine.map((x) => x.p), theirs.map((x) => x.p), week, 3000, 17));
+  const wp = sim.p;
+  // Their options: bench players who could come in for a starter who has not kicked off, and what each does to the win chance.
+  const theirOptions = memoSim(simKey + "opt", () => { const started = new Set(Object.values(opp.L).filter(Boolean)); const bench = opp.players.filter((p) => !started.has(p.id) && !lockedOf(p, week) && wkPts(p, week) > 0); const out = []; const mineP = mine.map((x) => x.p); SLOTS.forEach((s0) => { const cur = opp.L[s0.k] ? opp.byId[opp.L[s0.k]] : null; if (cur && lockedOf(cur, week)) return; bench.forEach((c) => { if (!s0.elig.includes(c.p)) return; if (cur && wkPts(c, week) < wkPts(cur, week) - 4) return; const trial = SLOTS.map((t0) => (t0.k === s0.k ? c : opp.L[t0.k] ? opp.byId[opp.L[t0.k]] : null)); const pr = simMatch(mineP, trial, week, 2000, 17).p; out.push({ c, cur, slot: s0.label, p: pr, d: pr - wp }); }); }); return out.sort((a, b) => a.p - b.p).slice(0, 5); });
   const rows = SLOTS.map((s0, i) => ({ s: s0, a: mine[i].p, b: theirs[i].p, d: val(mine[i].p) - val(theirs[i].p) }));
   const decisive = [...rows].sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 3);
   const flags = (arr, who) => arr.map((x) => x.p).filter((p) => p && effStatus(p) !== "ok").map((p) => `${p.n} (${STATUS[effStatus(p)].label})`);
@@ -3238,6 +3288,17 @@ function MatchupView({ week, lineup, byId, bench, opp, oppName, myLive, onPlayer
         <div className="side"><div style={{ display: "flex", gap: 10, alignItems: "center" }}><TeamMark team={oppName} size={36} /><div><div className="who cond">{oppName}</div><div className="sub">{opp.live ? `${fmt1(opp.live.pts)} in, ${fmt1(opp.live.proj)} to come` : TLINE && TLINE[week] && TLINE[week][oppName] ? "Their Yahoo lineup" : "Their best lineup (our guess)"}</div></div></div><div className="tot cond">{fmt1(opT)}</div></div>
         <div className="btns"><button className="btn ghost" onClick={onBox}>Box score</button><button className="btn ghost" onClick={onTeam}>Scout {lastWord(oppName)}</button><button className="btn ghost" onClick={onCoach}>Game plan</button></div>
       </section>
+      <section className="card"><div className="ch"><h2 className="cond">What has to happen</h2><span className="aux">{sim.n.toLocaleString()} simulated finishes</span></div>
+        <div className="edge">You win <b>{Math.round(wp * 100)}%</b>. Your finish runs <b>{fmt1(sim.my.lo)}</b> to <b>{fmt1(sim.my.hi)}</b> (middle {fmt1(sim.my.med)}); theirs <b>{fmt1(sim.their.lo)}</b> to <b>{fmt1(sim.their.hi)}</b> (middle {fmt1(sim.their.med)}). Players in the same game move together in the sim, so a stack counts for more than the sum of its parts and a defense facing one of your own players counts against you.</div>
+        {sim.my.left.length < mine.filter((x) => x.p).length || sim.their.left.length < theirs.filter((x) => x.p).length ? (<>
+          <div className="edge">Banked: you <b>{fmt1(sim.my.fixed)}</b>, them <b>{fmt1(sim.their.fixed)}</b>.</div>
+          {sim.their.left.length ? <div className="edge">To beat your middle finish of {fmt1(sim.my.med)}, their {sim.their.left.map(shortName).join(", ")} need <b>{fmt1(sim.needB)}</b> combined. They project {fmt1(sim.their.remMed)} and get there in <b>{Math.round(sim.hitB * 100)}%</b> of runs.</div> : <div className="edge">They are finished at <b>{fmt1(sim.their.fixed)}</b>.</div>}
+          {sim.my.left.length ? <div className="edge">To beat their middle finish of {fmt1(sim.their.med)}, your {sim.my.left.map(shortName).join(", ")} need <b>{fmt1(sim.needA)}</b> combined. You project {fmt1(sim.my.remMed)} and get there in <b>{Math.round(sim.hitA * 100)}%</b> of runs.</div> : <div className="edge">You are finished at <b>{fmt1(sim.my.fixed)}</b>.</div>}
+        </>) : null}
+      </section>
+      {theirOptions.length > 0 && <section className="card"><div className="ch"><h2 className="cond">Their options</h2><span className="aux">bench moves they could still make</span></div>
+        {theirOptions.map((o, i) => <div key={i} className="edge">If they start <b>{shortName(o.c)}</b> ({fmt1(wkPts(o.c, week))}) for {o.cur ? `${shortName(o.cur)} (${fmt1(wkPts(o.cur, week))})` : "the empty slot"} at {o.slot}: you win <b>{Math.round(o.p * 100)}%</b> ({o.d <= -0.005 ? `${Math.round(o.d * 100)} for you` : o.d >= 0.005 ? `+${Math.round(o.d * 100)} for you` : "no change"}).</div>)}
+      </section>}
       <section className="card"><div className="ch"><h2 className="cond">Slot by slot</h2><span className="aux">edge per slot</span></div>
         {rows.map(({ s: s0, a, b, d }) => (
           <div key={s0.k} className="h2h">
