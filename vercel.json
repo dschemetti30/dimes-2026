@@ -58,6 +58,10 @@
     {
       "path": "/api/push?check=1",
       "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/push?check=1",
+      "schedule": "40 16 * * 0"
     }
   ]
 }
