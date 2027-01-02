@@ -156,7 +156,7 @@ const TEAM_COLOR = Object.fromEntries(Object.keys(TEAM_PAL).map((t) => [t, TEAM_
 const TEAM_BYE = {};
 TEAMS.forEach((t) => { for (let w = 5; w <= 14; w++) { if (!NFL[w][t]) { TEAM_BYE[t] = w; break; } } });
 
-const BUILD = "v216, Jan 2 2027";
+const BUILD = "v217, Jan 2 2027";
 const ME = "Donnie Dimes";
 // Colors pulled from each team's Yahoo avatar; monograms in place of the avatars themselves
 const LEAGUE_STYLE = { "Donnie Dimes": { bg: "#0B2265", fg: "#FFFFFF", mono: "DD", logo: true }, "Spictaculous": { bg: "#C8102E", fg: "#FFFFFF", mono: "SPC" }, "Team Riggo": { bg: "#111111", fg: "#C9A227", mono: "RIG" }, "SOULTRAIN": { bg: "#1B8A3C", fg: "#0B1F12", mono: "SOUL" }, "Nothing Else Matters": { bg: "#5B2A86", fg: "#F2A7CF", mono: "NEM" }, "The Manglers": { bg: "#1A1A1A", fg: "#B8BEC8", mono: "MNG" }, "Underdog": { bg: "#B3261E", fg: "#F6E9D6", mono: "UDG" }, "The Fun Brunch": { bg: "#1E5BB8", fg: "#7DE39A", mono: "FUN" }, "What Would Breesus Do": { bg: "#D0021B", fg: "#FFFFFF", mono: "WWBD" }, "USC_Nemo": { bg: "#5A2E8C", fg: "#F5A54A", mono: "NEMO" }, "2 Cups of Rice": { bg: "#7A3FA0", fg: "#FFFFFF", mono: "2CR" }, "BIG DADDY": { bg: "#2E8B57", fg: "#DFF5E6", mono: "BIG" }, "Brafferton Beast II": { bg: "#C62828", fg: "#9CC0FF", mono: "BBII" }, "Knappachino": { bg: "#E0B23C", fg: "#2A2000", mono: "KNAP" } };
@@ -2550,6 +2550,7 @@ function NavIcon({ name }) {
     case "more": return <svg viewBox="0 0 24 24" {...c}><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>;
     case "edge": return <svg viewBox="0 0 24 24" {...c}><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg>;
     case "league": return <svg viewBox="0 0 24 24" {...c}><path d="M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v3M8 20h8M9 17h6" /></svg>;
+    case "sources": return <svg viewBox="0 0 24 24" {...c}><ellipse cx="12" cy="5" rx="7" ry="2.5" /><path d="M5 5v14c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V5" /><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" /></svg>;
     case "coach": return <svg viewBox="0 0 24 24" {...c}><path d="M12 3a8 8 0 0 1 8 8c0 1.9-.7 3.7-1.8 5.1L20 21l-4.8-1.4A8 8 0 1 1 12 3z" /><path d="M9 11h6M9 14h4" /></svg>;
     default: return null;
   }
@@ -2862,6 +2863,7 @@ export default function App() {
         {tab === "matchup" && <MatchupView week={week} lineup={lineup} byId={byId} bench={bench} opp={opp} oppName={oppName} myLive={myLive} onPlayer={openPlayer} onTeam={() => oppIds && setSheet({ type: "team", team: oppName })} onCoach={() => askCoach(`Game plan for Week ${week} vs ${oppName}: where do I win, where do I lose, and what should I change?`)} onBox={() => setSheet({ type: "box", a: ME, b: oppName })} results={results} />}
         {tab === "schedule" && <ScheduleView week={week} scores={state.scores || {}} standings={standings} sim={sim} power={power} playoffTeams={settings.playoffTeams || 6} onTeam={(t) => t !== ME && setSheet({ type: "team", team: t })} onBox={(a, b) => setSheet({ type: "box", a, b })} />}
         {tab === "edge" && <EdgeView onTrust={(v) => setSettings({ modelW: v / 100 })} picksLog={state.picksLog || {}} week={week} vegas={state.vegas} vegasBusy={vegasBusy} vegasErr={vegasErr} onVegas={pullVegas} apiBase={apiBase} owner={owner} onPlayer={openPlayer} roster={active} oppName={oppName} oppIds={oppIds} bankroll={settings.bankroll || 500} bets={state.bets || []} onLogBet={logBet} onSettle={settleBet} onRemove={removeBet} slip={state.slip || []} onAddLeg={addLeg} onRemoveLeg={removeLeg} onClearSlip={clearSlip} />}
+        {tab === "sources" && <SourcesView week={week} />}
         {tab === "coach" && <CoachView state={state} week={week} lineup={lineup} byId={byId} bench={bench} irList={irList} rec={rec} opp={opp} oppName={oppName} power={power} freeAgents={freeAgents} prefill={coachPrefill} clearPrefill={() => setCoachPrefill("")} setChat={setChat} standings={standings} sim={sim} />}
       </main>
 
@@ -2893,7 +2895,7 @@ export default function App() {
         onMyRoster={(players, L, irIds, adds, drops) => { undoable((s) => { const ids = players.map((p) => p.id); const strip = (id) => { Object.keys(s.teams).forEach((t) => { s.teams[t] = s.teams[t].filter((x) => x !== id); }); }; ids.forEach(strip); const keep = Object.fromEntries(s.roster.map((p) => [p.id, p])); s.roster = players.map((p) => ({ ...(POOL_BY_ID[p.id] || p), ...(keep[p.id] ? { note: keep[p.id].note, via: keep[p.id].via } : { note: "", via: "Yahoo" }), status: irIds.includes(p.id) ? "ir" : keep[p.id] && keep[p.id].status && keep[p.id].status !== "ir" ? keep[p.id].status : "ok" })); s.lineups = { ...s.lineups, [week]: Object.keys(L).length >= 8 ? L : (s.lineups[week] || null) }; s.watch = s.watch.filter((w) => !ids.includes(w.id)); let ns = { ...s }; adds.forEach((p) => { ns = addLog(ns, `Added ${p.n} (from your Yahoo roster).`); }); drops.forEach((p) => { ns = addLog(ns, `Dropped ${p.n} (from your Yahoo roster).`); }); return ns; }, `Roster synced from Yahoo: ${adds.length} added, ${drops.length} removed.`); }}
         onRoster={(team, players, L) => { undoable((s) => { if (L) s.teamLineups = { ...(s.teamLineups || {}), [week]: { ...((s.teamLineups || {})[week] || {}), [team]: L } }; const ids = players.map((p) => p.id); const strip = (id) => { s.roster = s.roster.filter((p) => p.id !== id); Object.keys(s.teams).forEach((t) => { s.teams[t] = s.teams[t].filter((x) => x !== id); }); }; ids.forEach(strip); if (team === ME) { s.roster = [...s.roster, ...players.map((p) => ({ ...(POOL_BY_ID[p.id] || p), status: "ok", note: "", via: "Yahoo" }))]; } else s.teams = { ...s.teams, [team]: ids }; return addLog({ ...s }, `${team === ME ? "Your" : team + "'s"} roster replaced from Yahoo (${ids.length} players).`); }, `${team} roster updated.`); }} />}
       {sheet && sheet.type === "sources" && <WeeklySourcesSheet week={week} existing={!!(state.weeklyUser && state.weeklyUser[week])} onSave={(out, gpo) => { update((s) => ({ ...s, weeklyUser: { ...(s.weeklyUser || {}), [week]: { ...((s.weeklyUser || {})[week] || {}), ...out } }, gpUser: gpo && Object.keys(gpo).length ? { ...(s.gpUser || {}), [week]: { ...((s.gpUser || {})[week] || {}), ...gpo } } : s.gpUser })); showToast(`Week ${week} sources saved.`); }} onClose={() => setSheet(null)} />}
-      {sheet && sheet.type === "more" && <Sheet title="More" sub="" onClose={() => setSheet(null)}><div className="morelist">{[["team", "Team", "Roster, IR, metrics, news, notes"], ["league", "League", "Standings, playoff odds, power rankings"], ["schedule", "Schedule", "Every week, playoff scenarios, the picture"], ["market", "Transactions", "Wire, trades, trends, the log"], ["coach", "Coach", "Ask anything about your team"]].map(([k, l, d]) => <button key={k} className="morerow" onClick={() => { setTab(k); setSheet(null); }}><NavIcon name={k} /><span><b>{l}</b><small>{d}</small></span><span className="chev">›</span></button>)}<button className="morerow" onClick={() => setSheet({ type: "menu" })}><NavIcon name="more" /><span><b>Settings</b><small>Sync, notifications, books, lineup lean</small></span><span className="chev">›</span></button></div></Sheet>}
+      {sheet && sheet.type === "more" && <Sheet title="More" sub="" onClose={() => setSheet(null)}><div className="morelist">{[["team", "Team", "Roster, IR, metrics, news, notes"], ["league", "League", "Standings, playoff odds, power rankings"], ["schedule", "Schedule", "Every week, playoff scenarios, the picture"], ["market", "Transactions", "Wire, trades, trends, the log"], ["coach", "Coach", "Ask anything about your team"], ["sources", "Sources", "When each feed and file was last pulled"]].map(([k, l, d]) => <button key={k} className="morerow" onClick={() => { setTab(k); setSheet(null); }}><NavIcon name={k} /><span><b>{l}</b><small>{d}</small></span><span className="chev">›</span></button>)}<button className="morerow" onClick={() => setSheet({ type: "menu" })}><NavIcon name="more" /><span><b>Settings</b><small>Sync, notifications, books, lineup lean</small></span><span className="chev">›</span></button></div></Sheet>}
       {sheet && sheet.type === "menu" && <MenuSheet onForceUpdate={forceUpdate} syncState={{ msg: syncMsg, ok: syncOk }} onSyncNow={() => pushRemote(true)} onSyncPull={() => pullRemote(true)} pushState={{ on: !!(state.push && state.push.on), err: pushErr }} onPushOn={enablePush} onPushCheck={() => checkPush(true)} state={state} settings={settings} onSettings={setSettings} onReset={resetAll} onImport={importJSON} onClose={() => setSheet(null)} />}
     </div>
   );
@@ -4148,6 +4150,68 @@ function CoachMd({ text }) {
   return <div className="md">{out}</div>;
 }
 const THINK = ["Reading the room", "Checking injury reports", "Running the numbers", "Weighing the matchups"];
+function SourcesView({ week }) {
+  const now = Date.now();
+  const fmtT = (t) => { if (!t) return "never"; const d = typeof t === "number" ? new Date(t) : new Date(Date.parse(t)); if (isNaN(d)) return String(t); return d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
+  const ageOf = (t) => { if (!t) return null; const d = typeof t === "number" ? t : Date.parse(t); if (isNaN(d)) return null; const h = (now - d) / 3600e3; return h < 1 ? `${Math.max(1, Math.round(h * 60))} min ago` : h < 48 ? `${Math.round(h)} hr ago` : `${Math.round(h / 24)} days ago`; };
+  const cls = (t, warnH, badH) => { if (!t) return "dn"; const d = typeof t === "number" ? t : Date.parse(t); const h = (now - d) / 3600e3; return h > badH ? "dn" : h > warnH ? "" : "up"; };
+  const srcName = { fi: "Fantasy Index", fbg: "Footballguys", yhp: "Yahoo projections", pffp: "PFF projections", athp: "The Athletic", fl: "Fantasy Labs", pff: "PFF ranks", yh: "Yahoo ranks", ath: "FantasyPros consensus", rw: "RotoWire ranks" };
+  const SA = (SRC_ASOF && SRC_ASOF[week]) || {}; const keys = Object.keys(srcName);
+  const times = keys.filter((k) => SA[k]).map((k) => Date.parse(SA[k])); const newest = times.length ? Math.max(...times) : null;
+  const fm = (k) => { if (!SA[k] || !newest) return null; const age = (newest - Date.parse(SA[k])) / 3600e3; return age <= 24 ? 1 : age <= 48 ? 0.85 : age <= 72 ? 0.7 : 0.5; };
+  const weekly = keys.map((k) => ({ k, n: srcName[k], t: SA[k] || null, m: fm(k) })).sort((a, b) => (b.t ? Date.parse(b.t) : 0) - (a.t ? Date.parse(a.t) : 0));
+  const lastWk = (obj) => { if (!obj) return null; const ws = Object.keys(obj).map(Number).filter((x) => !isNaN(x)); return ws.length ? Math.max(...ws) : null; };
+  const baked = [
+    ["Official injury report", INJURIES && INJURIES.asof, INJURIES && INJURIES.src],
+    ["Key defenders", KEYDEF && KEYDEF.date, KEYDEF && KEYDEF.src],
+    ["Impact board (snaps, grades)", IMPACT && IMPACT.date, IMPACT && IMPACT.src],
+    ["With/without splits", SPLITS && SPLITS.date, SPLITS && SPLITS.src],
+    ["Source fit (report card)", FIT && FIT.date, FIT && FIT.src ? FIT.src : `graded through Week ${FIT && FIT.thru}`],
+    ["Pass defense power", PASSD && PASSD.date, PASSD && PASSD.src],
+    ["Alignment matchups", ALIGN && ALIGN.date, ALIGN && ALIGN.src],
+    ["FantasyPros matchup scores", FPM && FPM.date, FPM && FPM.src],
+    ["Implied totals (static)", IMPLIED && IMPLIED.date, IMPLIED && IMPLIED.src],
+    ["PFF expected points", XFP && XFP.date, XFP && XFP.src ? XFP.src : `through Week ${XFP && XFP.thru}`],
+    ["Matchup grids", MATCHUPS && MATCHUPS.date, MATCHUPS && MATCHUPS.src],
+    ["PFF power ratings", POWER && POWER.date, POWER && POWER.src],
+    ["PFF advanced stats", ADV && ADV.date, ADV && ADV.src],
+    ["DST Lab stats", DST && DST.src, DST ? `through Week ${DST.thru}` : null],
+    ["K Lab stats", KICKING && KICKING.src, KICKING ? `through Week ${KICKING.thru}` : null],
+    ["nflverse usage", USAGE_BAKED && USAGE_BAKED.date, USAGE_BAKED && USAGE_BAKED.weeks ? `weeks ${USAGE_BAKED.weeks[0]} to ${USAGE_BAKED.weeks[USAGE_BAKED.weeks.length - 1]}` : null],
+    ["Actual scores", null, ACT_BAKED ? `baked through Week ${lastWk(ACT_BAKED)}` : null],
+    ["PFF team game grades", null, PFFG ? `weeks loaded: ${Object.keys(PFFG).filter((k) => !isNaN(k)).join(", ") || "none"}` : null],
+    ["Injury history", null, INJHIST ? `through Week ${INJHIST.thru}` : null],
+  ];
+  const live = [
+    ["Vegas lines and props", VEGAS && VEGAS.at, VEGAS ? `${(VEGAS.games || []).length} games, ${Object.keys(VEGAS.props || {}).length} players with props${VEGAS.propBlend ? `, ${VEGAS.propBlend}` : ""}` : "not loaded here (needs the live site)", 3, 12],
+    ["Weather", WX && WX.at, WX ? `${Object.keys(WX.games || WX).length} games` : "not loaded here", 6, 24],
+    ["NFL scores", NFLSC && NFLSC.at, NFLSC ? `week ${NFLSC.week}` : "not loaded here", 1, 6],
+    ["Live box scores", LIVE && LIVE.at, LIVE ? `week ${LIVE.week}` : "not loaded here", 1, 6],
+    ["Injury feed (live)", INJ_LIVE && INJ_LIVE.at, INJ_LIVE ? `week ${INJ_LIVE.week}` : "not loaded here", 6, 24],
+    ["Usage feed (live)", USAGE && USAGE.at, USAGE ? "nflverse via /api/usage" : "not loaded here", 24, 96],
+    ["Depth charts", DEPTH && DEPTH.at, DEPTH ? "via /api/depth" : "not loaded here", 24, 96],
+    ["Health / availability", HEALTH && HEALTH.at, HEALTH ? "via /api" : "not loaded here", 6, 24],
+    ["News", NEWSF && NEWSF.at, NEWSF ? `${(NEWSF.items || []).length} items` : "not loaded here", 3, 12],
+    ["Actuals (live)", ACT && ACT.at, ACT ? `weeks ${Object.keys(ACT).filter((k) => !isNaN(k)).join(", ")}` : "not loaded here", 24, 96],
+  ];
+  return (<div className="injdesk">
+    <section className="iboard"><header><h2 className="cond">Import status</h2><span>{BUILD}</span></header>
+      <p className="foot" style={{ paddingTop: 0 }}>When each source was last pulled. Weekly projection sources are baked into the build; the newest one sets the clock and older ones lose weight (within 24 hours full weight, then ×0.85, ×0.7, ×0.5 at 48 and 72 hours). Live feeds refresh on the deployed site and show "not loaded here" in a preview.</p></section>
+    <section className="iboard"><header><h2 className="cond">Week {week} projection sources</h2><span>baked, newest first</span></header>
+      <div className="usage"><table className="gridt injt"><thead><tr><th style={{ textAlign: "left" }}>Source</th><th>Pulled</th><th>Age</th><th>Weight for age</th></tr></thead><tbody>
+        {weekly.map((r) => <tr key={r.k}><td style={{ textAlign: "left" }}><b>{r.n}</b></td><td>{fmtT(r.t)}</td><td className={cls(r.t, 36, 72)}>{ageOf(r.t) || "not loaded"}</td><td>{r.m == null ? <span className="muted">—</span> : r.m === 1 ? <b className="up">full</b> : <b className={r.m <= 0.7 ? "dn" : ""}>×{r.m}</b>}</td></tr>)}
+      </tbody></table></div></section>
+    <section className="iboard"><header><h2 className="cond">Live feeds</h2><span>from the deployed site's state</span></header>
+      <div className="usage"><table className="gridt injt"><thead><tr><th style={{ textAlign: "left" }}>Feed</th><th>Pulled</th><th>Age</th><th style={{ textAlign: "left" }}>What</th></tr></thead><tbody>
+        {live.map(([n, t, what, w, b]) => <tr key={n}><td style={{ textAlign: "left" }}><b>{n}</b></td><td>{fmtT(t)}</td><td className={cls(t, w, b)}>{ageOf(t) || "—"}</td><td style={{ textAlign: "left" }}><small className="muted">{what}</small></td></tr>)}
+      </tbody></table></div></section>
+    <section className="iboard"><header><h2 className="cond">Baked data sets</h2><span>loaded by the pipeline</span></header>
+      <div className="usage"><table className="gridt injt"><thead><tr><th style={{ textAlign: "left" }}>Data</th><th>As of</th><th style={{ textAlign: "left" }}>Source</th></tr></thead><tbody>
+        {baked.map(([n, d, src]) => <tr key={n}><td style={{ textAlign: "left" }}><b>{n}</b></td><td>{d || <span className="muted">—</span>}</td><td style={{ textAlign: "left" }}><small className="muted">{src || "not loaded"}</small></td></tr>)}
+      </tbody></table></div>
+      <p className="foot">Build notes: {NOTES_DATE}</p></section>
+  </div>);
+}
 function CoachView({ state, week, lineup, byId, bench, irList, rec, opp, oppName, power, freeAgents, prefill, clearPrefill, setChat, standings, sim }) {
   const [input, setInput] = useState(""); const [busy, setBusy] = useState(false); const [tick, setTick] = useState(0); const endRef = useRef(null); const chat = state.chat;
   useEffect(() => { if (prefill) { setInput(prefill); clearPrefill(); } }, [prefill]);
