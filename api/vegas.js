@@ -93,17 +93,26 @@ module.exports = async (req, res) => {
           else if (o.name === "Over" && o.point != null) { slot.points.push(o.point); if (o.price != null) slot.over.push(prob(o.price)); }
           else if (o.name === "Under" && o.price != null) slot.under.push(prob(o.price));
         })));
+        // Blend across books (Jan 2): Pinnacle counts double; each book's line is first de-vigged and shifted to its fair median
+        // (line + sigma * z(fairOver)), so a book that shades its juice does not move the number. Falls back to the plain average when a book has no price.
+        const BW = (key) => (key === "pinnacle" ? 2 : 1);
+        const SIG = { pass_yds: 38, pass_tds: 0.7, rush_yds: 22, rec_yds: 24, rec: 1.6 };
+        const zOf = (q) => { const t = Math.sqrt(-2 * Math.log(Math.min(q, 1 - q))); let z = t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t); return q < 0.5 ? -z : z; };
+        const fairMedian = (fld, cell) => { if (!cell || cell[0] == null) return null; const o = cell[1], u = cell[2]; if (o == null || u == null || o + u <= 0) return cell[0]; const q = Math.max(0.05, Math.min(0.95, o / (o + u))); const shift = Math.max(-0.5, Math.min(0.5, zOf(q))) * (SIG[fld] || 0); return cell[0] + shift; };
+        const wavg = (pairs) => { let n = 0, d = 0; pairs.forEach(([v, w]) => { if (v != null) { n += v * w; d += w; } }); return d ? n / d : null; };
         Object.keys(acc).forEach((k) => {
-          const a = acc[k]; const g = (key) => (a.m[key] && a.m[key].points.length ? Math.round(avg(a.m[key].points) * 2) / 2 : null);
-          const pr = (key, side) => (a.m[key] && a.m[key][side] && a.m[key][side].length ? Math.round(avg(a.m[key][side]) * 1000) / 1000 : null);
-          const atdRaw = a.m.player_anytime_td && a.m.player_anytime_td.yes.length ? avg(a.m.player_anytime_td.yes) : null;
+          const a = acc[k]; const FLD = { player_pass_yds: "pass_yds", player_pass_tds: "pass_tds", player_rush_yds: "rush_yds", player_reception_yds: "rec_yds", player_receptions: "rec" };
+          const g = (key) => { const fld = FLD[key]; const v = wavg(Object.keys(a.bk).map((b) => [fairMedian(fld, a.bk[b][fld]), BW(b)])); if (v != null) return Math.round(v * 2) / 2; return a.m[key] && a.m[key].points.length ? Math.round(avg(a.m[key].points) * 2) / 2 : null; };
+          const pr = (key, side) => { const fld = FLD[key]; const v = wavg(Object.keys(a.bk).map((b) => { const c = a.bk[b][fld]; if (!c || c[1] == null || c[2] == null || c[1] + c[2] <= 0) return [null, 0]; const q = c[1] / (c[1] + c[2]); return [side === "over" ? q : 1 - q, BW(b)]; })); if (v != null) return Math.round(v * 1000) / 1000; return a.m[key] && a.m[key][side] && a.m[key][side].length ? Math.round(avg(a.m[key][side]) * 1000) / 1000 : null; };
+          const atdW = wavg(Object.keys(a.bk).map((b) => [a.bk[b].atd != null ? a.bk[b].atd : null, BW(b)]));
+          const atdRaw = atdW != null ? atdW : (a.m.player_anytime_td && a.m.player_anytime_td.yes.length ? avg(a.m.player_anytime_td.yes) : null);
           const atd = atdRaw != null ? Math.round(atdRaw / 1.06 * 1000) / 1000 : null;
           props[k] = { name: a.name, game: a.game, pass_yds: g("player_pass_yds"), pass_tds: g("player_pass_tds"), rush_yds: g("player_rush_yds"), rec_yds: g("player_reception_yds"), rec: g("player_receptions"), atd,
             px: { pass_yds: [pr("player_pass_yds", "over"), pr("player_pass_yds", "under")], pass_tds: [pr("player_pass_tds", "over"), pr("player_pass_tds", "under")], rush_yds: [pr("player_rush_yds", "over"), pr("player_rush_yds", "under")], rec_yds: [pr("player_reception_yds", "over"), pr("player_reception_yds", "under")], rec: [pr("player_receptions", "over"), pr("player_receptions", "under")], atd: atdRaw != null ? Math.round(atdRaw * 1000) / 1000 : null }, bk: a.bk };
         });
       });
     }
-    const payload = { at: Date.now(), games, props, propsIncluded: wantProps, credits: propCredits || credits };
+    const payload = { at: Date.now(), games, props, propsIncluded: wantProps, credits: propCredits || credits, propBlend: "pinnacle x2, de-vigged fair medians (Jan 2)" };
     if (!cachedOnly) await kv(`set/${CACHE_KEY}`, JSON.stringify(payload));
     res.status(200).json({ ...payload, cached: false });
   } catch (e) {
